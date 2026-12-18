@@ -3,8 +3,7 @@
 A screening pipeline for social grooming in top-down video of mouse pairs.
 It takes a raw video and returns a table of time intervals for a human
 reviewer to check, plus a browser tool for reviewing them blind. It is built
-to support a human scorer, not to replace one.
-
+to support a human scorer.
 I built it during a Summer 2026 research internship (Stanford BioE REU) in
 the Lee Lab at Stanford.
 
