@@ -1,0 +1,366 @@
+# -----------------------------------------------------------------------------
+# PUBLIC COPY. The absolute paths below (C:\Users\labuser\..., the annotation
+# workbook directory and filename) are placeholders for the lab machine's real
+# locations. The data they point to, and the protocol documents named under
+# `paths`, are not published. Edit the paths for your own machine.
+# -----------------------------------------------------------------------------
+# =============================================================================
+# lab_config.yaml - every path, threshold and parameter the pipeline uses.
+#
+# W4.1. ZERO HARDCODED PATHS IN LOGIC. Every constant that was duplicated across
+# source files reads from here. If you find a number in a .py that also appears
+# here, the .py is wrong.
+#
+# Written 2026-08-07. Bounds under `preflight` and `postflight` were DERIVED
+# from the six processed animals by derive_runner_bounds.py, not copied from
+# prose. runner_bounds.json holds the raw measurement.
+#
+# THE LOAD-BEARING ASSUMPTION: exactly one animal of the pair wears a cranial
+# implant. Identity correction, d_ref, the validity mask and the region guard
+# all rest on it. A paradigm without that asymmetry produces confident garbage.
+# See README.md, first paragraph.
+# =============================================================================
+
+project:
+  name: social_grooming
+  root: .    # relative to this file; resolved by src/lab_config.load()
+  # Which DeepLabCut shuffle produced the pose this config describes.
+  dlc_shuffle: 1
+  dlc_snapshot: snapshot_best-100
+  # Which session type this config's workspaces hold. Preflight refuses a
+  # video whose stem names the other session, in BOTH directions (E-48).
+  # Added 2026-08-21. Until then nothing in either config declared its
+  # session, and the only thing keeping a corpus Reunion animal out of the
+  # Pre workspace was that no Pre stem had ever been registered in the
+  # shared one - an accident stage 4b can revoke by auto-registering a stem.
+  session: reunion
+
+# -----------------------------------------------------------------------------
+paths:
+  pose_out:                data/pose
+  to_dell:                 data/pose_to_dell
+  validity_masks:          data/masks
+  guard_review:            data/guard
+  annotations_simba:       data/annotations
+  simba_project:           data/simba/social_grooming/project_folder
+  simba_targets_inserted:  data/simba/social_grooming/project_folder/csv/targets_inserted
+  videos:                  data/simba/social_grooming/project_folder/videos
+  models:                  data/models
+  output:                  out
+  protocol:                protocols/evaluation_protocol_ascii.md
+  # FROZEN 2026-08-08. The Batch 1 protocol, amended (Section 11) before any
+  # blind data was collected. Two superseded drafts are retained beside it:
+  #   .superseded_a9d428ce          2026-08-06, hashed, no data collected
+  #   .superseded_unhashed_b4aa2379 2026-08-07, never hashed, pre-amendment
+  # The hash below is the freeze. A session whose export carries a different
+  # sampling_protocol_sha256 did not run under this document.
+  sampling_protocol:       protocols/blind_sampling_protocol.md
+  # Stage 1 - the DLC project that produced the corpus pose. NOT the closed
+  # identity branch in dhiaa_dlc_identity\, which carries identity: true and a
+  # second shuffle; that branch is retained for the writeup and must not be
+  # read from or written to by the pipeline.
+  dlc_project_config:      C:\Users\labuser\Downloads\dlc_transfer\SocialGrooming-Dhiaa-2026-07-01\config.yaml
+  # Stage 5 - SimBA project ini. UserDefinedFeatureExtractor derives every
+  # input and output directory from it.
+  simba_project_config:    data/simba/social_grooming/project_folder/project_config.ini
+  simba_features_extracted: data/simba/social_grooming/project_folder/csv/features_extracted
+  simba_outlier_corrected:  data/simba/social_grooming/project_folder/csv/outlier_corrected_movement_location
+
+# Interpreters. DLC and SimBA cannot share an environment - SimBA pins
+# sklearn 1.4.2, the DLC env has 1.7.2 - so stage 5 is invoked as a subprocess.
+environments:
+  dlc_python:   C:\Users\labuser\miniconda3\envs\dlc\python.exe
+  simba_python: C:\Users\labuser\miniconda3\envs\simba_env\python.exe
+
+stages:
+  # Stage 1. Verified 2026-08-07 to reproduce the corpus pose from the same
+  # project, shuffle and snapshot. See verify_stage1_pose.py.
+  dlc_inference:
+    shuffle: 1
+    auto_track: true
+    save_as_csv: false
+    track_method: ellipse          # config default_track_method -> *_el.h5
+  # Stage 5. UserDefinedFeatureExtractor is the correct extractor for this
+  # 2-animal / 11-bodypart configuration: the named extractors (4/7/8/9/14/16bp)
+  # all assume a fixed skeleton. Verified 2026-08-07 to reproduce
+  # features_extracted\No108_Reunion.csv BYTE-IDENTICALLY, all 1452 feature
+  # columns in order. See verify_stage5_features.py.
+  simba_features:
+    extractor: simba.feature_extractors.feature_extractor_user_defined.UserDefinedFeatureExtractor
+    expected_feature_columns: 1452
+
+# -----------------------------------------------------------------------------
+# ANNOTATION SOURCE
+#
+# Was hardcoded at convert_annotations.py:16 as
+#   C:\Users\labuser\Downloads\Consolation_Cam\...\consolation_annotator_06102026.xlsx
+# Two problems, both found 2026-08-07:
+#   1. That DIRECTORY DOES NOT EXIST. The workbooks live in the read-only
+#      corpus on the Desktop. The script as written raises "Excel not found".
+#   2. The filename pins a date. The primary annotator adds a new dated workbook roughly
+#      monthly (04-18, 04-22, 04-29, 05-26, 06-10 are all on disk), so a pinned
+#      name goes stale silently and the pipeline keeps reading June 10 forever.
+#
+# Resolution: pin explicitly for reproducibility, AND have the runner list the
+# directory and raise a review flag when a newer workbook exists. Staleness
+# becomes visible instead of silent. The workbook and its hash are recorded in
+# every diagnostics JSON.
+#
+# The directory is inside the READ-ONLY corpus. Read only; never write there.
+annotation_source:
+  directory: C:\Users\labuser\Desktop\Consolation_Cam\Consolation\Annotator_analysis_con
+  filename: consolation_annotator_06102026.xlsx
+  expected_sha256: 1d81136888f7381905c35f269b7a75be9efaa6badd80c4b9a0a585aa003e5940
+  glob: "consolation_annotator_*.xlsx"
+  # error  = stop if the pinned file's hash differs
+  # flag   = continue but raise review_required
+  on_hash_mismatch: error
+  on_newer_available: flag
+  # columns the workbook must carry
+  required_columns: [id, session, event, onset, offset, duration]
+  session_filter: reunion
+  # SimBA's BORIS parser reads BEHAVIOR/START/STOP and IGNORES Subject. If
+  # demonstrator rows are left in, both animals merge into one label stream.
+  role_prefix_observer: ob
+  id_role_chars: 2
+
+# -----------------------------------------------------------------------------
+# BEHAVIOUR CODES
+#
+# Two spellings exist. The primary annotator's Excel uses `allogrooming` / `selfgrooming`;
+# everything internal uses `allo_grooming` / `self_grooming`. The bridge used to
+# live in convert_annotations.py:27 as EVENT_MAP, with
+#     beh = EVENT_MAP.get(r["event"], r["event"])
+# - an unmapped code passed through UNCHANGED, producing a behaviour name that
+# matches nothing downstream, so those rows vanished from the label stream with
+# no error. The runner now asserts the map covers every code encountered.
+behaviours:
+  internal: [allo_grooming, self_grooming]
+  # excel spelling -> internal spelling
+  event_map:
+    allogrooming: allo_grooming
+    selfgrooming: self_grooming
+  # error = stop and name the unmapped codes; never pass them through
+  on_unmapped_code: error
+
+# -----------------------------------------------------------------------------
+corpus:
+  n_frames: 13500          # the processed corpus; NOT assumed of new video
+  fps: 15.0                # ffprobe r_frame_rate 15/1, measured on all six
+  animals: [No108_Reunion, No110_Reunion, No111_Reunion, No128_Reunion,
+            NoXXX_Reunion, NoYYY_Reunion]
+  # animal id -> video stem. Was duplicated in five files (review F9 / known
+  # defect 1). One copy, here.
+  id_to_stem:
+    "107": NoXXX_Reunion
+    "114": NoYYY_Reunion
+    "130": NoZZZ_Reunion
+  # display label per stem, for reports
+  stem_to_label:
+    NoXXX_Reunion: "107"
+    NoYYY_Reunion: "114"
+
+# -----------------------------------------------------------------------------
+pose:
+  # exact suffixes, never a glob tail. Review F2: "*_el.h5" also matched the
+  # pipeline's own downstream output.
+  raw_suffix: _el.h5
+  corrected_suffixes: [_IDFIXED_GUARDED_el.h5, _IDFIXED_2E_el.h5]
+  bodyparts: [snout, left_ear, right_ear, head, body_center, left_flank,
+              right_flank, implant, tail_base, tail_end, tail_mid]
+  individuals: [observer, demonstrator]
+  implant_bodypart: implant
+  implant_confidence: 0.8      # validity_mask IMP_CONF
+  keypoint_confidence: 0.6     # validity_mask KP_CONF
+
+identity_correction:
+  continuity_threshold_px: 25.0
+  # "absolute" is the shipped behaviour. "d_ref" exists, was verified equivalent
+  # at 1.5625, and has NEVER been enabled (review, known defect 5 - confirmed).
+  continuity_mode: absolute
+  anat_tol: 1.5
+  head_conf: 0.6
+  far_mult: 3.0
+
+region_guard:
+  window_sec: 4.0
+  step_sec: 1.0
+  contact_fraction: 0.6
+  separation_mult: 3.0
+  flicker_per_100: 8
+  jump_mult: 3.0
+  min_region_sec: 4.0
+  # region_guard writes <stem>_windows.csv for every animal it scans. Its
+  # ABSENCE is the signal the guard never ran - not that the animal was clean.
+  receipt_suffix: _windows.csv
+
+d_ref:
+  # The one definition that survived Phase D.1. The other candidate, ~0.9 px
+  # away, is not used anywhere.
+  definition: median implant-to-own-head over frames with implant likelihood > implant_confidence
+  # length features scale with d_ref; likelihoods and probabilities do not
+  length_pattern: "(euclidean_distance|all_bp_movements|_\\d+_[xy]$)"
+  noscale_pattern: "(_\\d+_p$|probabilities|low_prob|unnamed)"
+
+# -----------------------------------------------------------------------------
+classifier:
+  n_estimators: 500
+  class_weight: balanced
+  random_state: 0
+  n_jobs: -1
+  min_positive_frames: 20
+  # Every video is a different animal pair, so a held-out video is a held-out
+  # animal. Never a random frame split, for any purpose.
+  split: animal_level_only
+  # Scoring a corpus animal with the production model is scoring an animal the
+  # model trained on. The runner refuses unless explicitly forced.
+  refuse_production_on_corpus_animal: true
+
+# -----------------------------------------------------------------------------
+operating_point:
+  behaviour: allo_grooming
+  # Frozen flagged fraction. tau is solved as a quantile of THIS video's own
+  # probability trace, so it is label-free with respect to the target video -
+  # verified by zeroing annotations and confirming tau was bit-identical.
+  target_flagged_fraction: 0.25
+  tau_search:
+    lo: 0.00001
+    hi: 0.999
+    iterations: 60
+  # A target beneath a video's achievable floor silently became "whatever the
+  # floor is". No111 could not be driven below 19.6%; No108's table reached only
+  # 0.222 against a 0.250 target, which is a CEILING. Both directions count.
+  floor_shortfall_tolerance: 0.01
+  # G_merge and D_min are derived from TRAINING-FOLD annotations only
+  # (protocol Sections 1.1, 1.2). Never from the target video.
+  derive_params_from: training_folds
+
+# -----------------------------------------------------------------------------
+# BLIND SAMPLING - frozen 2026-08-08 with blind_sampling_protocol.md.
+#
+# The hash IS the freeze. Every blind export must carry it; an export with a
+# different value did not run under this document, whatever its header says.
+#
+# Section 4.2 is TERCILES of the eligible-window mean-p distribution, computed
+# PER VIDEO. The boundaries are therefore NOT derivable from this file or from
+# the protocol - only from (probability trace, flagged intervals). That is why
+# Section 8 requires trace_id/trace_sha256 and the full-precision boundaries in
+# every export.
+blind_sampling:
+  protocol_sha256: cf41cc766bacd6df8c04eb3147aede37292327383b149e893e2eb40f88f7b89a
+  protocol_frozen: "2026-08-08"
+  superseded:
+    # kept beside the canonical file; neither carried collected data
+    - {file: blind_sampling_protocol.md.superseded_a9d428ce,
+       sha256: a9d428ceada9a2f1f2bc3d05ffd075353990d8ea08a93e46b2c719551d5c0e3b,
+       note: "2026-08-06 draft, hashed"}
+    - {file: blind_sampling_protocol.md.superseded_unhashed_b4aa2379,
+       sha256: b4aa2379bc7a90636b3937a0ce45a323afd6ad2ad4b421e867a814ebb7a8a94c,
+       note: "2026-08-07 pre-amendment, never hashed"}
+  stratum_rule: tercile_v1
+  quantile_method: linear          # numpy default; conventions differ
+  tie_rule: down                   # mean_p <= q33 -> S3. NOT optional: No111
+                                   # self has 55.6% of its frame exactly on q33
+  tau_gate: false                  # windows with mean_p >= tau ARE eligible
+  boundaries_from: exact_multiplicity_weighted_frame   # not the sampling pool
+  strata: {S1: 10, S2: 10, S3: 10}
+  pool_attempts: 6000
+  seed: 20260806
+  batch1:
+    behaviour: allo_grooming
+    videos: [No115, No116, No117, No118]
+    calibration: {Dhiaa: NoYYY_Reunion, ReviewerB: NoXXX_Reunion}
+    calibration_queue: {n: 20, in_bout: 8, out_of_bout: 12}
+
+# Protocol Section 6.1 reading rule. Was duplicated in phaseB_contact_test.py
+# and in the protocol text - two copies of a threshold drift.
+reading_rule:
+  contact_detector_below: 0.65
+  discriminates_above: 0.85
+  primary_coverage: 0.50
+  iou_secondary: 0.30
+
+# -----------------------------------------------------------------------------
+# PREFLIGHT - measured before stage 1. Outside range, REFUSE and name the check.
+# Values derived from the six processed animals (runner_bounds.json).
+preflight:
+  video:
+    width: {equals: 800}
+    height: {equals: 448}
+    fps: {equals: 15.0, tolerance: 0.001}
+    duration_s: {min: 10.0, max: 7200.0}
+    n_frames: {min: 150}
+  # Corpus range 0.000-0.044, median 0.0002. New-rig footage is 45.6% saturated
+  # with an inverted implant channel and must be stopped at the door. The
+  # threshold sits far above the corpus and far below the new rig, so neither
+  # boundary is marginal.
+  saturated_fraction: {max: 0.15}
+  saturation_sample_frames: 30
+  # SimBA's logs/video_info.csv registration for this video. The frozen
+  # classifier was fitted on features computed at 2.6 px/mm, so a video
+  # registered at any other value presents its length features on a different
+  # scale and the model is being applied to something it was not fitted on.
+  #
+  # A MISSING registration is already loud - UserDefinedFeatureExtractor raises
+  # ParametersFileError. A WRONG one is silent: extraction succeeds and the
+  # numbers are quietly on the wrong scale. Hence this check.
+  pixels_per_mm:
+    equals: 2.6
+    tolerance: 0.0
+    trained_at: 2.6
+    note: >
+      Not a free parameter. Change it only together with retraining the frozen
+      model, and give the retrained model a new identifier.
+  # region_guard.py writes <prefix>_windows.csv for every animal it scans,
+  # flagged or not, so its ABSENCE means the guard never ran - not that the
+  # video is clean. guard_status.py (review finding F3) made that visible as a
+  # WARNING; a warning was not enough, because the new-rig path never called it
+  # and that session's Phase E reported guard_flagged_fraction as NOT MEASURED
+  # with nothing refusing. Added 2026-08-10, ruling R-10.
+  #
+  # The exemptions are DATA so they are auditable. 107 and 114 genuinely predate
+  # the guard - loao_train.py:86-90 and phase1b_excluded_sets.txt:47 record it,
+  # and every shipped number for them was computed that way. A new animal is
+  # never exempt by default; adding one here is a deliberate, reviewable act.
+  guard_receipt:
+    required: true
+    exempt:
+      NoXXX: >
+        107. Pose came from the Mac before region_guard existed; no guard pass
+        was ever run. Recorded in loao_train.py:86-90. Its empty excluded set
+        means nothing looked, not that nothing was found.
+      NoYYY: >
+        114. Same as NoXXX - pre-guard pose from the Mac, never scanned.
+  on_failure: refuse
+
+# POSTFLIGHT - after each stage. Range-check, FLAG, never block.
+# min/max are the observed corpus range; the runner flags outside it.
+postflight:
+  # FULL PRECISION, from runner_bounds.json. These were rounded to 3-4
+  # significant figures in the first draft, which made the very animals that
+  # DEFINE each extreme fall outside their own bound: No110 (swapped 0.667037
+  # vs a 0.667 ceiling), No111 (occupancy 0.7657037 vs a 0.766 floor) and
+  # NoYYY (d_ref 16.3311894 vs a 16.331 ceiling) each raised a spurious review
+  # flag on the 5c run. A bound must not flag the measurement it came from.
+  d_ref:                    {min: 15.364479087788325, max: 16.331189399847442, observed_median: 15.662501570780728}
+  implant_occupancy:        {min: 0.7657037037037037, max: 0.9764444444444444, observed_median: 0.8966296296296297}
+  guard_flagged_fraction:   {min: 0.0, max: 0.16777777777777778, observed_median: 0.008333333333333333}
+  swapped_fraction:         {min: 0.02525925925925926, max: 0.667037037037037, observed_median: 0.28314814814814815}
+  predicted_intervals:      {min: 1, max: 400}
+  achieved_flagged_fraction: {min: 0.05, max: 0.60}
+  # Autonomy ruling: AUTONOMOUS WITH A REVIEW FLAG. The runner completes
+  # unattended and emits REVIEW_REQUIRED with named reasons. It does not block.
+  # A video resembling No110 - 66.7% swapped, eleven undecidable regions -
+  # flags itself rather than silently entering the pool.
+  on_out_of_range: review_required
+
+# Abstention at three scales: frame (validity mask), region (guard),
+# video (preflight and postflight).
+abstention_scales: [frame, region, video]
+
+# -----------------------------------------------------------------------------
+out_of_scope:
+  # Named so a labmate does not discover them by getting silently wrong output.
+  - self_grooming scoring
+  - new-rig footage
+  - any paradigm without the one-implant asymmetry

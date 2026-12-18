@@ -1,0 +1,9 @@
+# Text files are stored with LF.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+
+# Byte-exact, no line-ending translation in either direction: the reviewer
+# records tool_sha256 by hashing its own bytes, and run_reviewer_selftests.js
+# slices its <script> block on exact marker lines.
+reviewer/bout_reviewer.html -text
